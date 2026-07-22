@@ -93,6 +93,48 @@ TOMCAT_VERSION=10.1.54
 The scripts refuse `DOCKERHUB_USER=killbill` to avoid pushing to the official
 Docker Hub namespace.
 
+### Using a remote WAR instead of a local build
+
+By default `WAR` points at the local Kill Bill build output
+(`$KB_REPO/profiles/killbill/target/killbill-profiles-killbill-$KB_VERSION.war`).
+To build from a WAR published elsewhere (e.g. Maven Central) instead, set
+`WAR_URL`:
+
+```sh
+WAR_URL="https://repo1.maven.org/maven2/org/kill-bill/billing/killbill-profiles-killbill/0.25.1/killbill-profiles-killbill-0.25.1.war" \
+KB_VERSION=0.25.1 \
+./1-create-temp-build-context.sh
+```
+
+`1-create-temp-build-context.sh` downloads `WAR_URL` into `.tmp/` (caching it
+for reruns) and uses it as the build context WAR. `KB_REPO`'s `LICENSE` and
+`KB_CLOUD_REPO`'s `killbill.sh` template are still required from the local
+checkouts.
+
+When `WAR_URL` is set, the image tag's SHA suffix is derived from a digest of
+`WAR_URL` instead of `KB_REPO`'s git HEAD (since the WAR isn't necessarily
+built from that checkout). Set `KB_GIT_SHA` explicitly to control the suffix,
+e.g. `KB_GIT_SHA=maven`.
+
+### Choosing the published tag
+
+`2-build-snapshot-image.sh` always builds and tags the image locally as
+`<DOCKERHUB_USER>/killbill:<KB_VERSION>-<sha>` (the "source" tag).
+`8-push-snapshot-image.sh` re-tags that source image under a separate
+"publish" tag before pushing, so you don't accumulate a new SHA-suffixed tag
+on Docker Hub every build:
+
+- Set `PUBLISH_TAG` to push under an explicit tag, e.g.
+  `PUBLISH_TAG=0.25.1 ./8-push-snapshot-image.sh`.
+- If `PUBLISH_TAG` is unset and the script is run interactively, it prompts
+  for a tag (press Enter to accept the default).
+- If `PUBLISH_TAG` is unset and there's no interactive terminal (e.g. CI), it
+  defaults to `<KB_VERSION>-SNAPSHOT`, e.g.
+  `xsalefter/killbill:0.25.1-SNAPSHOT`.
+
+Re-running the push with the same `PUBLISH_TAG` overwrites/replaces that tag
+on Docker Hub rather than creating a new one.
+
 ## Generated Image Behavior
 
 The generated Dockerfile:

@@ -11,7 +11,7 @@ require_file "$CONTEXT_DIR/Dockerfile"
 require_file "$CONTEXT_DIR/killbill.war"
 
 IMAGE="$(snapshot_image)"
-SHA="${KB_GIT_SHA:-$(kb_git_sha)}"
+SHA="$(kb_git_sha)"
 
 case "$IMAGE" in
   killbill/*) die "Refusing to build an image in the official killbill namespace: $IMAGE" ;;

@@ -20,7 +20,16 @@ COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-kb-docker-snapshot}"
 
 MYSQL_COMPOSE="${MYSQL_COMPOSE:-$CATALOG_PLUGIN_TEST_REPO/docker/docker-compose.ci.mysql.yml}"
 POSTGRESQL_COMPOSE="${POSTGRESQL_COMPOSE:-$CATALOG_PLUGIN_TEST_REPO/docker/docker-compose.ci.postgresql.yml}"
-WAR="${WAR:-$KB_REPO/profiles/killbill/target/killbill-profiles-killbill-$KB_VERSION.war}"
+
+# WAR_URL lets the WAR be fetched from a remote location (e.g. Maven Central)
+# instead of a local Kill Bill build. When set, WAR defaults to a cached path
+# under WORK_DIR; otherwise WAR defaults to the local build output.
+WAR_URL="${WAR_URL:-}"
+if [[ -n "$WAR_URL" ]]; then
+  WAR="${WAR:-$WORK_DIR/downloaded-killbill-$KB_VERSION.war}"
+else
+  WAR="${WAR:-$KB_REPO/profiles/killbill/target/killbill-profiles-killbill-$KB_VERSION.war}"
+fi
 
 die() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -45,14 +54,37 @@ guard_dockerhub_user() {
 }
 
 kb_git_sha() {
+  if [[ -n "${KB_GIT_SHA:-}" ]]; then
+    printf '%s\n' "$KB_GIT_SHA"
+    return
+  fi
+  if [[ -n "$WAR_URL" ]]; then
+    # No local Kill Bill checkout to derive a SHA from; use a short digest of
+    # the WAR_URL so distinct remote WARs still get distinct tags.
+    require_command sha256sum
+    printf '%s' "$WAR_URL" | sha256sum | cut -c1-12
+    return
+  fi
   require_command git
   git -C "$KB_REPO" rev-parse --short=12 HEAD
 }
 
 snapshot_image() {
-  local sha
-  sha="${KB_GIT_SHA:-$(kb_git_sha)}"
-  printf '%s/killbill:%s-%s\n' "$DOCKERHUB_USER" "$KB_VERSION" "$sha"
+  printf '%s/killbill:%s-%s\n' "$DOCKERHUB_USER" "$KB_VERSION" "$(kb_git_sha)"
+}
+
+download_war() {
+  [[ -n "$WAR_URL" ]] || return 0
+  if [[ -f "$WAR" ]]; then
+    printf 'Using cached WAR: %s\n' "$WAR"
+    return 0
+  fi
+  require_command curl
+  mkdir -p "$(dirname -- "$WAR")"
+  printf 'Downloading WAR from %s\n' "$WAR_URL"
+  curl -fsSL "$WAR_URL" -o "$WAR.part"
+  mv "$WAR.part" "$WAR"
+  printf 'Saved WAR to %s\n' "$WAR"
 }
 
 require_safe_temp_path() {
@@ -70,5 +102,8 @@ print_config() {
   printf 'JDK version:     %s\n' "$JDK_VERSION"
   printf 'Tomcat version:  %s\n' "$TOMCAT_VERSION"
   printf 'WAR:             %s\n' "$WAR"
+  if [[ -n "$WAR_URL" ]]; then
+    printf 'WAR URL:         %s\n' "$WAR_URL"
+  fi
   printf 'Image:           %s\n' "$(snapshot_image)"
 }
